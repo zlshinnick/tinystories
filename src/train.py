@@ -54,6 +54,50 @@ def train(cfg: DictConfig) -> tuple[dict[str, Any], dict[str, Any]]:
     log.info(f"Instantiating model <{cfg.model._target_}>")
     model: LightningModule = hydra.utils.instantiate(cfg.model)
 
+    if cfg.get("ckpt_path") and cfg.ckpt_path.endswith(('.pth', '.pt')):
+        log.info(f"Loading pretrained weights from {cfg.ckpt_path}")
+        # Load the state dict
+        state_dict = torch.load(cfg.ckpt_path)
+        
+        # Handle different state dict formats
+        if isinstance(state_dict, dict) and "state_dict" in state_dict:
+            state_dict = state_dict["state_dict"]
+            
+        # Check if we need to remove 'module.' prefix
+        if all(k.startswith('module.') for k in state_dict.keys()):
+            state_dict = {k[7:]: v for k, v in state_dict.items()}
+        
+        # GPT-2 specific embedding layer names to skip
+        gpt2_embedding_names = [
+            'wte',  # Word token embeddings
+            'wpe',  # Position embeddings
+            'transformer.wte',
+            'transformer.wpe',
+            'module.transformer.wte',
+            'module.transformer.wpe',
+            'word_embeddings',
+            'position_embeddings',
+            'token_type_embeddings'
+        ]
+        
+        # Filter out embedding weights
+        filtered_state_dict = {}
+        for k, v in state_dict.items():
+            # Skip if key contains any of the embedding names
+            if not any(embed_name in k for embed_name in gpt2_embedding_names):
+                filtered_state_dict[k] = v
+        
+        log.info(f"Filtered out GPT-2 embedding weights. Original params: {len(state_dict)}, After filtering: {len(filtered_state_dict)}")
+        
+        # Load the filtered weights
+        missing, unexpected = model.load_state_dict(filtered_state_dict, strict=False)
+        
+        if missing:
+            log.warning(f"Missing keys when loading pretrained weights: {missing[:10]}... (total: {len(missing)})")
+        if unexpected:
+            log.warning(f"Unexpected keys when loading pretrained weights: {unexpected[:10]}... (total: {len(unexpected)})")
+
+
     log.info("Instantiating callbacks...")
     callbacks: list[Callback] = utils.instantiate_callbacks(cfg.get("callbacks"))
 

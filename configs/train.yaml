@@ -46,7 +46,7 @@ test: False
 compile: False
 
 # simply provide checkpoint path to resume training
-ckpt_path: null
+ckpt_path: pretrained_models/stack/best_pytorch_model_1_step33000.pth
 
 # seed for random number generators in pytorch, numpy and python.random
 seed: 9
